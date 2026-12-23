@@ -1,0 +1,174 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Şehir Savaşı</title>
+<meta name="claude:search" content="Şehirde geçen, karakterin gözünden oynanan 3D takım oyunu. Arkadaşlar takım koduyla birleşip bot dalgalarına karşı savaşır, üç silah arasında geçiş yapar. FPS tarzı, tarayıcıda oynanır.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1d2b3a;font:16px system-ui,sans-serif;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block}
+div,button{box-sizing:border-box}
+#menu{position:fixed;inset:0;background:#1d2b3aee;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;padding:16px;text-align:center}
+h1{margin:0;font-size:2.4rem;color:#ffd166}
+input,button{font:inherit;padding:11px 16px;border-radius:8px;border:0}
+button{background:#ffd166;color:#1d2b3a;font-weight:700}
+#hud{position:fixed;left:10px;right:10px;top:calc(8px + env(safe-area-inset-top,0px));text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre-line}
+#cross{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font-size:26px;pointer-events:none}
+.b{position:fixed;width:78px;height:78px;border-radius:50%;right:18px;opacity:.85}
+#fire{bottom:calc(30px + env(safe-area-inset-bottom,0px))}
+#swap{bottom:calc(122px + env(safe-area-inset-bottom,0px))}
+#joy{position:fixed;left:22px;bottom:calc(30px + env(safe-area-inset-bottom,0px));width:120px;height:120px;border-radius:50%;background:#fff3}
+</style>
+<div id="hud"></div><div id="cross">+</div>
+<div id="joy"></div><button class="b" id="swap">Silah</button><button class="b" id="fire">Ateş</button>
+<div id="menu">
+<h1>Şehir Savaşı</h1>
+<div id="msg">Takımınla botlara karşı savaş.</div>
+<input id="nick" maxlength="12" placeholder="Adın">
+<input id="code" maxlength="8" placeholder="Takım kodu (boşsa yeni)">
+<button id="go">Oyuna gir</button>
+<small>Bilgisayar: WASD yürü, fare bak ve ateş et, 1-2-3 silah, R doldur.<br>Telefon: soldaki daireyle yürü, ekranı sürükleyip bak.</small>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+// Takım bağlantısı: kodu ilk giren merkez olur, diğerleri ona bağlanır
+function joinTeam(code){return new Promise((ok,fail)=>{
+ const hid='sehirsavasi-'+code,all={},conns=[];let me='',up=null,mine={};
+ const room={peers:()=>Object.entries(all).map(([peer,presence])=>({peer,presence,sameTab:peer===me})),
+  presence(p){Object.assign(mine,p);all[me]=mine;
+   if(up){if(up.open)up.send(mine)}else conns.forEach(c=>c.open&&c.send(all));
+   return Promise.resolve()}};
+ setTimeout(()=>fail(Error('zaman aşımı')),10000);
+ const h=new Peer(hid);
+ h.on('open',id=>{me=id;h.on('connection',c=>{conns.push(c);c.on('data',d=>all[c.peer]=d);c.on('close',()=>{delete all[c.peer];conns.splice(conns.indexOf(c),1)})});ok(room)});
+ h.on('error',e=>{if(e.type!=='unavailable-id')return fail(e);
+  h.destroy();const g=new Peer();g.on('error',fail);
+  g.on('open',id=>{me=id;up=g.connect(hid,{reliable:true});
+   up.on('open',()=>ok(room));
+   up.on('data',d=>{for(const k in all)if(!(k in d)&&k!==me)delete all[k];Object.assign(all,d);all[me]=mine});
+   up.on('close',()=>{for(const k in all)if(k!==me)delete all[k]})})});
+})}
+</script>
+<script>
+const $=id=>document.getElementById(id),T=THREE;
+const R=new T.WebGLRenderer({antialias:true});R.setSize(innerWidth,innerHeight);document.body.prepend(R.domElement);
+const S=new T.Scene();S.background=new T.Color(0x8fc3e8);S.fog=new T.Fog(0x8fc3e8,40,130);
+const C=new T.PerspectiveCamera(75,innerWidth/innerHeight,.1,300);C.rotation.order='YXZ';S.add(C);
+S.add(new T.HemisphereLight(0xffffff,0x555566,1));
+const sun=new T.DirectionalLight(0xffffff,.5);sun.position.set(3,8,2);S.add(sun);
+function box(w,h,d,col,x,y,z,p=S){const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshLambertMaterial({color:col}));m.position.set(x,y,z);p.add(m);return m}
+box(124,1,124,0x555a62,0,-.5,0);
+const walls=[],cols=[0xc9765d,0xd9b77e,0x7f9fb5,0xa9a4b8,0x8fae8b];
+for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
+ const x=i*22,z=j*22;if(!i&&!j)continue;
+ const h=7+((i*7+j*13+40)%5)*3,w=11;
+ box(w,h,w,cols[(i*3+j+20)%5],x,h/2,z);
+ for(let y=2;y<h-1;y+=3)box(w+.1,1.2,w-2,0x243447,x,y,z),box(w-2,1.2,w+.1,0x243447,x,y,z);
+ walls.push([x-w/2,x+w/2,z-w/2,z+w/2]);
+}
+for(const s of[-1,1])box(124,4,1,0x333844,0,2,s*62),box(1,4,124,0x333844,s*62,2,0);
+const blocked=(x,z)=>Math.abs(x)>60||Math.abs(z)>60||walls.some(w=>x>w[0]-.6&&x<w[1]+.6&&z>w[2]-.6&&z<w[3]+.6);
+function wallDist(o,d){let best=999;for(const w of walls){let a=0,b=999;for(const[p,v,l,h]of[[o.x,d.x,w[0],w[1]],[o.z,d.z,w[2],w[3]]]){let t1=(l-p)/v,t2=(h-p)/v;a=Math.max(a,Math.min(t1,t2));b=Math.min(b,Math.max(t1,t2))}if(a<b)best=Math.min(best,a)}return best}
+function soldier(col){const g=new T.Group();box(.8,.9,.45,col,0,1.15,0,g);box(.45,.45,.45,0xe8b996,0,1.85,0,g);box(.28,.7,.3,0x222831,-.2,.35,0,g);box(.28,.7,.3,0x222831,.2,.35,0,g);box(.14,.14,.9,0x111111,.35,1.2,-.45,g);S.add(g);return g}
+
+const W=[{n:'Tabanca',d:34,r:.35,m:12,s:.005,p:1,l:.4},{n:'Tüfek',d:20,r:.11,m:30,s:.025,p:1,l:.9},{n:'Pompalı',d:16,r:.8,m:6,s:.08,p:7,l:.7}];
+const gun=box(.16,.18,.6,0x15181d,.28,-.25,-.6,C);
+let wi=0,ammo=W.map(w=>w.m),cool=0,reload=0,hp=100,dead=0,x=0,z=8,yaw=0,pitch=0,firing=0,on=0,wave=1,score=0;
+let room=null,nick='Oyuncu',code='',host=true,bots=[],dmg={},pd={},seen={},lastPd=null,peers=[],nextT=0,sendT=0;
+const botM={},mates={},keys={},born=Date.now()+Math.random();
+function setW(i){wi=i;reload=0;gun.scale.set(1,1,[1,1.8,1.5][i]);gun.material.color.setHex([0x15181d,0x3b4a2f,0x5a3a22][i])}
+function spawnWave(){const n=Math.min(3+wave+peers.length,12);bots=[];for(let i=0;i<n;i++){let a,b;do{a=Math.random()*110-55;b=Math.random()*110-55}while(blocked(a,b)||Math.hypot(a-x,b-z)<30);bots.push([wave*100+i,a,b,100,0,Math.random()*2])}}
+function reloadGun(){if(!reload&&ammo[wi]<W[wi].m)reload=1.2}
+function shoot(){
+ const w=W[wi];if(cool>0||reload||dead)return;if(!ammo[wi])return reloadGun();
+ ammo[wi]--;cool=w.r;gun.position.z=-.52;
+ for(let k=0;k<w.p;k++){
+  const d=new T.Vector3((Math.random()-.5)*w.s,(Math.random()-.5)*w.s,-1).normalize().applyEuler(C.rotation);
+  let best=wallDist(C.position,d),hit=null;
+  for(const b of bots){if(b[3]<=0)continue;for(const y of[.5,1.15,1.85]){const v=new T.Vector3(b[1],y,b[2]).sub(C.position),t=v.dot(d);if(t>0&&t<best&&v.addScaledVector(d,-t).length()<.55){best=t;hit=b}}}
+  if(hit){dmg[hit[0]]=(dmg[hit[0]]||0)+w.d;$('cross').style.color='#ff5a5a';setTimeout(()=>$('cross').style.color='',90)}
+ }
+}
+function runBots(dt){
+ const ps=[{id:'me',x,z,dead},...peers.map(p=>({id:p.peer,...p.presence}))].filter(p=>!p.dead);
+ const all=[['me',dmg],...peers.map(p=>[p.peer,p.presence.d||{}])];
+ for(const b of bots){
+  for(const[id,d]of all){const k=id+':'+b[0],v=d[b[0]]||0,o=seen[k]||0;if(v>o){if(b[3]>0){b[3]-=v-o;if(b[3]<=0)score++}seen[k]=v}}
+  if(b[3]<=0)continue;
+  let t,m=999;for(const p of ps){const q=Math.hypot(p.x-b[1],p.z-b[2]);if(q<m){m=q;t=p}}
+  if(!t)continue;
+  const dx=(t.x-b[1])/m,dz=(t.z-b[2])/m,see=m<40&&wallDist({x:b[1],z:b[2]},{x:dx,z:dz})>m;
+  b[4]=Math.atan2(-dx,-dz);
+  if(!see||m>12){const s=3*dt;if(!blocked(b[1]+dx*s,b[2]))b[1]+=dx*s;else b[2]+=(dz<0?-s:s);if(!blocked(b[1],b[2]+dz*s))b[2]+=dz*s;else if(!blocked(b[1]+(dx<0?-s:s),b[2]))b[1]+=(dx<0?-s:s)}
+  b[5]-=dt;
+  if(see&&b[5]<0){b[5]=1.3;if(Math.random()<.55){if(t.id=='me')hurt(8);else pd[t.id]=(pd[t.id]||0)+8}}
+ }
+ if(bots.every(b=>b[3]<=0)){nextT+=dt;if(nextT>3){nextT=0;wave++;seen={};dmg={};spawnWave()}}
+}
+function hurt(n){if(dead)return;hp-=n;document.body.style.boxShadow='';R.domElement.style.filter='sepia(1) hue-rotate(-40deg) saturate(3)';setTimeout(()=>R.domElement.style.filter='',120);if(hp<=0){hp=0;dead=4}}
+function net(){
+ const list=room?room.peers().filter(p=>!p.sameTab&&p.presence.play):[];peers=list;
+ const me=room&&room.peers().find(p=>p.sameTab);
+ host=!me||list.every(p=>born<p.presence.t);
+ if(!host){
+  const h=list.reduce((a,p)=>a.presence.t<p.presence.t?a:p).presence;
+  if(h.bots){if(h.wave!==wave)dmg={};wave=h.wave;score=h.score;bots=h.bots.map(b=>b.slice());
+   const v=(h.pd||{})[me.peer]||0;if(lastPd!==null&&v>lastPd)hurt(v-lastPd);lastPd=v}
+ }else lastPd=null;
+}
+function draw(){
+ const live={};for(const b of bots){if(b[3]<=0)continue;live[b[0]]=1;const m=botM[b[0]]||(botM[b[0]]=soldier(0xd64545));m.position.set(b[1],0,b[2]);m.rotation.y=b[4]}
+ for(const k in botM)if(!live[k]){S.remove(botM[k]);delete botM[k]}
+ const here={};for(const p of peers){const q=p.presence;if(q.dead)continue;here[p.peer]=1;const m=mates[p.peer]||(mates[p.peer]=soldier(0x2f7de1));m.position.set(+q.x||0,0,+q.z||0);m.rotation.y=+q.yaw||0}
+ for(const k in mates)if(!here[k]){S.remove(mates[k]);delete mates[k]}
+}
+let last=performance.now();
+function loop(now){
+ requestAnimationFrame(loop);const dt=Math.min((now-last)/1000,.05);last=now;
+ if(on){
+  net();cool-=dt;
+  if(reload){reload-=dt;if(reload<=0){reload=0;ammo[wi]=W[wi].m}}
+  if(dead){dead-=dt;if(dead<=0){dead=0;hp=100;x=0;z=8;ammo=W.map(w=>w.m)}}
+  else{
+   let f=(keys.KeyW?1:0)-(keys.KeyS?1:0)-jy,s=(keys.KeyD?1:0)-(keys.KeyA?1:0)+jx;
+   const l=Math.max(1,Math.hypot(f,s)),v=7*dt/l,nx=x+(-Math.sin(yaw)*f+Math.cos(yaw)*s)*v,nz=z+(-Math.cos(yaw)*f-Math.sin(yaw)*s)*v;
+   if(!blocked(nx,z))x=nx;if(!blocked(x,nz))z=nz;
+   if(firing)shoot();
+  }
+  if(host)runBots(dt);
+  draw();
+  gun.position.z+=(-.6-gun.position.z)*.2;
+  sendT+=dt;if(room&&sendT>.08){sendT=0;const r=n=>Math.round(n*10)/10;
+   room.presence({play:true,t:born,n:nick,x:r(x),z:r(z),yaw:r(yaw),dead:!!dead,hp,d:dmg,
+    wave:host?wave:null,score:host?score:null,pd:host?pd:null,bots:host?bots.map(b=>[b[0],r(b[1]),r(b[2]),b[3],r(b[4]),0]):null}).catch(()=>{})}
+  $('hud').textContent=`Can ${hp}   ${W[wi].n} ${reload?'dolduruluyor':ammo[wi]+'/'+W[wi].m}\nDalga ${wave}   Vurulan bot ${score}   Kalan ${bots.filter(b=>b[3]>0).length}\n${room?'Takım kodu: '+code:'Tek kişilik'}${peers.map(p=>'\n'+String(p.presence.n).slice(0,12)+': '+(p.presence.dead?'vuruldu':(+p.presence.hp||0)+' can')).join('')}${dead?'\nVuruldun! '+Math.ceil(dead)+' sn sonra dönüyorsun':''}`;
+ }
+ C.position.set(x,dead?.5:1.7,z);C.rotation.set(pitch,yaw,0);R.render(S,C);
+}
+$('go').onclick=async()=>{
+ nick=$('nick').value.trim()||'Oyuncu';
+ code=$('code').value.toLowerCase().replace(/[^a-z0-9]/g,'')||Math.random().toString(36).slice(2,6);
+ $('go').disabled=true;$('msg').textContent='Bağlanıyor…';
+ try{room=await joinTeam(code);await room.presence({n:nick});await new Promise(r=>setTimeout(r,1200))}catch(e){room=null}
+ $('menu').style.display='none';on=1;net();if(host)spawnWave();
+};
+let jx=0,jy=0,jid=null,lid=null,lx=0,ly=0;
+const look=(a,b)=>{yaw-=a*.004;pitch=Math.max(-1.2,Math.min(1.2,pitch-b*.004))};
+onkeydown=e=>{keys[e.code]=1;const i=['Digit1','Digit2','Digit3'].indexOf(e.code);if(i>=0)setW(i);if(e.code=='KeyR')reloadGun()};
+onkeyup=e=>keys[e.code]=0;
+const cv=R.domElement;
+cv.onpointerdown=e=>{if(e.pointerType=='mouse'){firing=1;try{const p=cv.requestPointerLock();p&&p.catch(()=>{})}catch(_){}}lid=e.pointerId;lx=e.clientX;ly=e.clientY};
+addEventListener('pointermove',e=>{
+ if(document.pointerLockElement)return look(e.movementX,e.movementY);
+ if(e.pointerId===lid){look(e.clientX-lx,e.clientY-ly);lx=e.clientX;ly=e.clientY}
+ if(e.pointerId===jid)stick(e)});
+function stick(e){const r=$('joy').getBoundingClientRect();jx=Math.max(-1,Math.min(1,(e.clientX-r.x-60)/45));jy=Math.max(-1,Math.min(1,(e.clientY-r.y-60)/45))}
+$('joy').onpointerdown=e=>{jid=e.pointerId;stick(e)};
+function up(e){if(e.pointerId===jid){jid=null;jx=jy=0}if(e.pointerId===lid){lid=null;if(e.pointerType=='mouse')firing=0}}
+addEventListener('pointerup',up);addEventListener('pointercancel',up);
+$('fire').onpointerdown=()=>firing=1;
+$('fire').onpointerup=$('fire').onpointercancel=$('fire').onpointerleave=()=>firing=0;
+$('swap').onpointerdown=()=>setW((wi+1)%3);
+onresize=()=>{C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)};
+requestAnimationFrame(loop);
+</script>
